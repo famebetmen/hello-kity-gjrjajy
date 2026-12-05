@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>🎀 Hello Kitty Jump 🎀</title>
+
+<style>
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #ffe0f0;
+  font-family: 'Comic Sans MS', cursive, sans-serif;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#wrap {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+canvas {
+  display: block;
+  border: 4px solid #ff69b4;
+  border-radius: 20px;
+  background: #fff5fa;
+  box-shadow: 0 0 20px rgba(255,105,180,0.5);
+}
+
+#hud {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: #d63384;
+  font-size: 22px;
+  font-weight: bold;
+  text-shadow: 1px 1px 0 #fff;
+  pointer-events: none;
+  z-index: 10;
+}
+
+#startOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(255, 182, 217, 0.95);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  z-index: 100;
+  color: #d63384;
+  text-align: center;
+  padding: 20px;
+}
+
+#startOverlay h1 {
+  font-size: 32px;
+  margin: 0 0 20px;
+  text-shadow: 2px 2px 0 #fff;
+}
+
+#startOverlay p {
+  font-size: 18px;
+  margin: 8px 0;
+  text-shadow: 1px 1px 0 #fff;
+}
+
+#startBtn {
+  margin-top: 30px;
+  padding: 15px 40px;
+  background: #ff69b4;
+  color: white;
+  border: 3px solid #d63384;
+  border-radius: 30px;
+  font-size: 22px;
+  font-family: inherit;
+  font-weight: bold;
+  box-shadow: 0 4px 0 #d63384;
+  cursor: pointer;
+}
+
+#startBtn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #d63384;
+}
+</style>
+</head>
+
+<body>
+
+<div id="startOverlay">
+  <h1>🎀 Hello Kitty Jump 🎀</h1>
+  <p>👆 Тапай слева или справа</p>
+  <button id="startBtn">Играть 🎵</button>
+</div>
+
+<div id="wrap">
+  <div id="hud">Счёт: 0</div>
+  <canvas id="game"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const hud = document.getElementById('hud');
+const startOverlay = document.getElementById('startOverlay');
+const startBtn = document.getElementById('startBtn');
+
+const W = 400;
+const H = 600;
+
+// ============ АДАПТИВНЫЙ CANVAS ============
+
+function resize() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  const ratio = W / H;
+
+  let cssW, cssH;
+
+  if (vw / vh < ratio) {
+    cssW = vw * 0.95;
+    cssH = cssW / ratio;
+  } else {
+    cssH = vh * 0.95;
+    cssW = cssH * ratio;
+  }
+
+  const dpr = window.devicePixelRatio || 1;
+
+  // Физический размер Canvas
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+
+  // Размер на экране
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+
+  // Правильное масштабирование игровых координат
+  const scaleX = cssW / W;
+  const scaleY = cssH / H;
+
+  ctx.setTransform(
+    dpr * scaleX, 0,
+    0, dpr * scaleY,
+    0, 0
+  );
+
+  ctx.imageSmoothingEnabled = true;
+}
+
+window.addEventListener('resize', resize);
+
+window.addEventListener('orientationchange', () => {
+  setTimeout(resize, 100);
+});
+
+// ============ МУЗЫКА ============
+
+let audioCtx = null;
+let musicPlaying = false;
+let musicTimer = null;
+
+const melody = [
+  523.25, 523.25, 783.99, 783.99,
+  880.00, 880.00, 783.99, 698.46,
+  698.46, 659.25, 659.25, 587.33,
+  587.33, 523.25, 783.99, 783.99,
+  698.46, 698.46, 659.25, 659.25, 587.33
+];
+
+let melodyIndex = 0;
+let melodyNextTime = 0;
+
+function startMusic() {
+  if (musicPlaying) return;
+
+  if (!audioCtx) {
+    audioCtx = new (
+      window.AudioContext || window.webkitAudioContext
+    )();
+  }
+
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+
+  musicPlaying = true;
+  melodyIndex = 0;
+  melodyNextTime = audioCtx.currentTime + 0.1;
+
+  musicTimer = setInterval(scheduleMelody, 100);
+  scheduleMelody();
+}
+
+function scheduleMelody() {
+  if (!musicPlaying) return;
+
+  const now = audioCtx.currentTime;
+while (melodyNextTime < now + 0.5) {
+    const freq = melody[melodyIndex % melody.length];
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+
+    gain.gain.setValueAtTime(0, melodyNextTime);
+    gain.gain.linearRampToValueAtTime(
+      0.08,
+      melodyNextTime + 0.01
+    );
+
+    gain.gain.exponentialRampToValueAtTime(
+      0.001,
+      melodyNextTime + 0.6
+    );
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc.start(melodyNextTime);
+    osc.stop(melodyNextTime + 0.65);
+
+    melodyNextTime += 0.45;
+    melodyIndex++;
+  }
+}
+
+function playJumpSound() {
+  if (!audioCtx) return;
+
+  const now = audioCtx.currentTime;
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+
+  osc.type = 'triangle';
+
+  osc.frequency.setValueAtTime(700, now);
+  osc.frequency.exponentialRampToValueAtTime(
+    1100,
+    now + 0.08
+  );
+
+  gain.gain.setValueAtTime(0.06, now);
+  gain.gain.exponentialRampToValueAtTime(
+    0.001,
+    now + 0.1
+  );
+
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+
+  osc.start(now);
+  osc.stop(now + 0.12);
+}
+
+// ============ РИСОВАНИЕ KITTY ============
+
+function drawKitty(x, y, w, h) {
+  ctx.save();
+  ctx.translate(x, y);
+
+  ctx.fillStyle = '#fff';
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 2;
+
+  ctx.beginPath();
+  ctx.ellipse(
+    w/2, h/2, w/2, h/2,
+    0, 0, Math.PI*2
+  );
+  ctx.fill();
+  ctx.stroke();
+
+  // Ушки
+  ctx.beginPath();
+  ctx.moveTo(w*0.15, h*0.3);
+  ctx.lineTo(w*0.05, h*0.02);
+  ctx.lineTo(w*0.35, h*0.15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(w*0.85, h*0.3);
+  ctx.lineTo(w*0.95, h*0.02);
+  ctx.lineTo(w*0.65, h*0.15);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Бантик
+  ctx.fillStyle = '#ff69b4';
+
+  ctx.beginPath();
+  ctx.ellipse(
+    w*0.18, h*0.18,
+    w*0.09, h*0.06,
+    -0.5, 0, Math.PI*2
+  );
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.ellipse(
+    w*0.30, h*0.18,
+    w*0.09, h*0.06,
+    0.5, 0, Math.PI*2
+  );
+  ctx.fill();
+
+  ctx.fillStyle = '#ffd700';
+
+  ctx.beginPath();
+  ctx.arc(w*0.24, h*0.18, w*0.035, 0, Math.PI*2);
+  ctx.fill();
+
+  // Глазки
+  ctx.fillStyle = '#000';
+
+  ctx.beginPath();
+  ctx.arc(w*0.35, h*0.5, w*0.06, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(w*0.65, h*0.5, w*0.06, 0, Math.PI*2);
+  ctx.fill();
+
+  // Носик
+  ctx.fillStyle = '#ffcc00';
+
+  ctx.beginPath();
+  ctx.ellipse(
+    w*0.5, h*0.62,
+    w*0.06, h*0.045,
+    0, 0, Math.PI*2
+  );
+  ctx.fill();
+
+  ctx.strokeStyle = '#cc9900';
+  ctx.stroke();
+
+  // Усы
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 1.5;
+
+  [
+    [0.2,0.55,0.05,0.52],
+    [0.2,0.65,0.05,0.68],
+    [0.8,0.55,0.95,0.52],
+    [0.8,0.65,0.95,0.68]
+  ].forEach(([x1,y1,x2,y2]) => {
+    ctx.beginPath();
+    ctx.moveTo(w*x1, h*y1);
+    ctx.lineTo(w*x2, h*y2);
+    ctx.stroke();
+  });
+
+  ctx.restore();
+}
+
+// ============ ПЛАТФОРМЫ-БАНТИКИ ============
+
+function drawBowPlatform(p) {
+  const cx = p.x + p.w/2;
+  const cy = p.y - cameraY;
+
+  if (cy < -50 || cy > H + 50) return;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  ctx.fillStyle = '#ff8fc7';
+
+  ctx.beginPath();
+  ctx.ellipse(
+    -p.w*0.18, 0,
+    p.w*0.22, p.h*0.45,
+    0, 0, Math.PI*2
+  );
+  ctx.fill();
+
+  ctx.strokeStyle = '#d63384';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.ellipse(
+    p.w*0.18, 0,
+    p.w*0.22, p.h*0.45,
+    0, 0, Math.PI*2
+  );
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffd700';
+
+  ctx.beginPath();
+  ctx.arc(0, 0, p.w*0.08, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#cc9900';
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// ============ ФОН ============
+
+function drawBackground() {
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+
+  for (let i = 0; i < 5; i++) {
+    const bx =
+      (i * 110 + score * 0.2) % (W + 100) - 50;
+
+    const by =
+      (i * 150 + cameraY * 0.4) % (H + 100) - 50;
+
+    ctx.beginPath();
+
+    ctx.arc(bx, by, 25, 0, Math.PI*2);
+    ctx.arc(bx+25, by+5, 20, 0, Math.PI*2);
+    ctx.arc(bx-25, by+5, 18, 0, Math.PI*2);
+
+    ctx.
+fill();
+  }
+}
+
+// ============ СОСТОЯНИЕ ИГРЫ ============
+
+let player;
+let platforms;
+let score;
+let cameraY;
+let gameOver;
+let keys;
+let touchDir;
+
+let loopRunning = false;
+let animId = null;
+
+function init() {
+  player = {
+    x: W/2 - 25,
+    y: H - 150,
+    w: 50,
+    h: 50,
+    vx: 0,
+    vy: -12
+  };
+
+  platforms = [
+    {
+      x: player.x,
+      y: player.y + player.h,
+      w: 70,
+      h: 16
+    }
+  ];
+
+  let lastY = player.y + player.h;
+
+  for (let i = 0; i < 9; i++) {
+    lastY -= 60 + Math.random() * 30;
+
+    platforms.push({
+      x: Math.random() * (W - 70),
+      y: lastY,
+      w: 70,
+      h: 16
+    });
+  }
+
+  score = 0;
+  cameraY = 0;
+  gameOver = false;
+
+  keys = {
+    left: false,
+    right: false
+  };
+
+  touchDir = 0;
+
+  hud.textContent = 'Счёт: 0';
+}
+
+// ============ УПРАВЛЕНИЕ ============
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') {
+    keys.left = true;
+  }
+
+  if (e.key === 'ArrowRight' || e.key === 'd') {
+    keys.right = true;
+  }
+
+  if (e.key === ' ' && gameOver) {
+    restartGame();
+  }
+});
+
+document.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') {
+    keys.left = false;
+  }
+
+  if (e.key === 'ArrowRight' || e.key === 'd') {
+    keys.right = false;
+  }
+});
+
+function handleTouch(clientX) {
+  const rect = canvas.getBoundingClientRect();
+
+  touchDir =
+    clientX < rect.left + rect.width / 2 ? -1 : 1;
+}
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+
+  if (gameOver) {
+    restartGame();
+    return;
+  }
+
+  handleTouch(e.touches[0].clientX);
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+
+  handleTouch(e.touches[0].clientX);
+}, { passive: false });
+
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  touchDir = 0;
+}, { passive: false });
+
+canvas.addEventListener('touchcancel', e => {
+  e.preventDefault();
+  touchDir = 0;
+}, { passive: false });
+
+canvas.addEventListener('mousedown', e => {
+  if (gameOver) {
+    restartGame();
+    return;
+  }
+
+  handleTouch(e.clientX);
+});
+
+canvas.addEventListener('mouseup', () => {
+  touchDir = 0;
+});
+
+canvas.addEventListener('mouseleave', () => {
+  touchDir = 0;
+});
+
+// ============ ЛОГИКА ИГРЫ ============
+
+function update() {
+  if (gameOver) return;
+
+  // Движение
+  if (keys.left || touchDir === -1) {
+    player.vx = -6;
+  } else if (keys.right || touchDir === 1) {
+    player.vx = 6;
+  } else {
+    player.vx *= 0.85;
+  }
+
+  player.x += player.vx;
+
+  // Переход через края экрана
+  if (player.x + player.w < 0) {
+    player.x = W;
+  }
+
+  if (player.x > W) {
+    player.x = -player.w;
+  }
+
+  // Гравитация
+  player.vy += 0.5;
+  player.y += player.vy;
+
+  // Прыжки от платформ
+  if (player.vy > 0) {
+    for (const p of platforms) {
+      const plBottom = player.y + player.h;
+
+      if (
+        player.x + player.w > p.x + 5 &&
+        player.x < p.x + p.w - 5 &&
+        plBottom >= p.y - 5 &&
+        plBottom <= p.y + p.h + 10
+      ) {
+        player.vy = -12;
+        player.y = p.y - player.h;
+        playJumpSound();
+        break;
+      }
+    }
+  }
+
+  // Камера
+  const wantCam = player.y - H * 0.45;
+
+  if (wantCam < cameraY) {
+    cameraY = wantCam;
+  }
+
+  // Счёт
+  score = Math.max(
+    score,
+    Math.floor(-cameraY / 10)
+  );
+
+  hud.textContent = 'Счёт: ' + score;
+
+  // Удаление платформ за пределами экрана
+  platforms = platforms.filter(p => {
+    return (p.y - cameraY) < H + 50;
+  });
+
+  // Генерация новых платформ
+  while (platforms.length < 12) {
+    let topY = Infinity;
+
+    for (const p of platforms) {
+      if (p.y < topY) {
+        topY = p.y;
+      }
+    }
+
+    platforms.push({
+      x: Math.random() * (W - 70),
+      y: topY - 70 - Math.random() * 30,
+      w: 70,
+      h: 16
+    });
+  }
+
+  // Проверка проигрыша
+  if (player.y - cameraY > H + 80) {
+    gameOver = true;
+    touchDir = 0;
+    keys.left = false;
+    keys.right = false;
+  }
+}
+
+// ============ ОТРИСОВКА ============
+
+function draw() {
+  // Очищаем ВЕСЬ игровой холст
+  ctx.clearRect(0, 0, W, H);
+
+  drawBackground();
+for (const p of platforms) {
+    drawBowPlatform(p);
+  }
+
+  drawKitty(
+    player.x,
+    player.y - cameraY,
+    player.w,
+    player.h
+  );
+
+  // Экран проигрыша
+  if (gameOver) {
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+
+    ctx.fillRect(
+      0,
+      H/2 - 80,
+      W,
+      160
+    );
+
+    ctx.fillStyle = '#d63384';
+    ctx.textAlign = 'center';
+
+    ctx.font = 'bold 36px "Comic Sans MS", cursive';
+    ctx.fillText(
+      'Game Over 🎀',
+      W/2,
+      H/2 - 20
+    );
+
+    ctx.font = '20px "Comic Sans MS", cursive';
+    ctx.fillText(
+      'Счёт: ' + score,
+      W/2,
+      H/2 + 20
+    );
+
+    ctx.font = '16px "Comic Sans MS", cursive';
+    ctx.fillText(
+      'Тапни чтобы играть снова',
+      W/2,
+      H/2 + 55
+    );
+  }
+}
+
+// ============ ИГРОВОЙ ЦИКЛ ============
+
+function loop() {
+  update();
+  draw();
+
+  if (loopRunning) {
+    animId = requestAnimationFrame(loop);
+  }
+}
+
+function startLoop() {
+  if (!loopRunning) {
+    loopRunning = true;
+    loop();
+  }
+}
+
+function restartGame() {
+  if (animId !== null) {
+    cancelAnimationFrame(animId);
+  }
+
+  loopRunning = false;
+  animId = null;
+
+  init();
+  startMusic();
+  startLoop();
+}
+
+// ============ СТАРТ ============
+
+startBtn.addEventListener('click', () => {
+  startOverlay.style.display = 'none';
+
+  resize();
+  init();
+  startMusic();
+  startLoop();
+});
+
+// Первоначальная настройка
+resize();
+
+</script>
+</body>
+</html>
